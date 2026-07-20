@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LangGraph Chatbot with Long-Term Memory</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/frontend/style.css">
+</head>
+<body>
+    <div class="app-shell">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-top">
+                <div class="brand">
+                    <div class="brand-icon"><i class="fa-solid fa-brain"></i></div>
+                    <span class="brand-name">LangGraph</span>
+                    <button class="icon-btn sidebar-settings-toggle" id="sidebar-settings-toggle" title="Settings">
+                        <i class="fa-solid fa-gear"></i>
+                    </button>
+                </div>
+
+                <button class="new-chat-btn" id="new-chat-btn">
+                    <i class="fa-regular fa-pen-to-square"></i>
+                    New Chat
+                </button>
+            </div>
+
+            <nav class="sidebar-nav">
+                <p class="nav-label">Features</p>
+                <a class="nav-item active" data-view="chat">
+                    <i class="fa-regular fa-comment"></i> Chat
+                </a>
+                <a class="nav-item" data-view="memories">
+                    <i class="fa-solid fa-database"></i> Memories
+                </a>
+                <a class="nav-item" data-view="architecture">
+                    <i class="fa-solid fa-sitemap"></i> Architecture
+                </a>
+
+                <p class="nav-label">Recent Chats</p>
+                <div class="conversations-list" id="conversations-list-container">
+                    <!-- Loaded dynamically -->
+                </div>
+            </nav>
+
+            <!-- Settings Panel (hidden by default) -->
+            <div class="sidebar-settings" id="sidebar-settings-panel">
+                <p class="nav-label">Configuration</p>
+                <div class="setting-group">
+                    <label>LLM Provider</label>
+                    <select id="provider-select">
+                        <option value="google">Google Gemini</option>
+                        <option value="groq">Groq Cloud</option>
+                    </select>
+                </div>
+                <div class="setting-group">
+                    <label>Model</label>
+                    <select id="model-select"></select>
+                </div>
+                <div class="setting-group">
+                    <label>API Key</label>
+                    <input type="password" id="api-key-input" placeholder="Configured in server .env">
+                </div>
+                <div class="setting-group">
+                    <label>User / Session ID</label>
+                    <input type="text" id="session-id-input" value="default_user">
+                </div>
+                <div class="setting-group">
+                    <label>Short-Term Chars Limit
+                        <span class="setting-hint">Characters kept in active history before trimming</span>
+                    </label>
+                    <div class="number-input-row">
+                        <input type="number" id="max-chars-input" min="200" max="10000" step="100" value="1000">
+                        <span class="input-unit">chars</span>
+                    </div>
+                </div>
+                <div class="setting-group">
+                    <label>Global Memory Update Cycle
+                        <span class="setting-hint">Promote to global every N user messages</span>
+                    </label>
+                    <div class="number-input-row">
+                        <input type="number" id="global-freq-input" min="1" max="50" step="1" value="5">
+                        <span class="input-unit">msgs</span>
+                    </div>
+                </div>
+                <div class="settings-save-row">
+                    <span class="unsaved-badge" id="unsaved-badge">Unsaved changes</span>
+                    <button class="save-settings-btn" id="save-settings-btn">
+                        <i class="fa-solid fa-floppy-disk"></i> Save Settings
+                    </button>
+                </div>
+            </div>
+
+            <div class="sidebar-bottom">
+                <div class="status-card" id="api-key-status">
+                    <i class="fa-solid fa-circle-check"></i>
+                    <span>Checking...</span>
+                </div>
+                <div class="sidebar-actions">
+                    <button class="action-btn" id="clear-chat-btn" title="Clear Chat">
+                        <i class="fa-solid fa-broom"></i> Clear Chat
+                    </button>
+                    <button class="action-btn danger" id="clear-db-btn" title="Clear Database">
+                        <i class="fa-solid fa-trash-can"></i> Clear DB
+                    </button>
+                </div>
+                <div class="backend-pill" id="backend-status">
+                    <span class="pulse-dot offline"></span>
+                    <span>Connecting...</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Area -->
+        <main class="main-area">
+            <!-- Top Bar -->
+            <header class="topbar">
+                <div class="topbar-center">
+                    <div class="model-pill" id="topbar-model-pill">
+                        <i class="fa-solid fa-microchip"></i>
+                        <span id="topbar-model-name">gemini-2.0-flash</span>
+                        <i class="fa-solid fa-chevron-down" style="font-size:0.6rem; opacity:0.5;"></i>
+                    </div>
+                </div>
+                <div class="topbar-right">
+                    <button class="topbar-btn" id="topbar-config-btn">
+                        <i class="fa-solid fa-sliders"></i> Configuration
+                    </button>
+                    <div class="session-badge">
+                        <span class="pulse-dot-sm online"></span>
+                        <span id="active-session-name">default_user</span>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Chat View (default) -->
+            <div class="view-panel active" id="view-chat">
+                <!-- Welcome State -->
+                <div class="welcome-state" id="welcome-state">
+                    <div class="orb-container">
+                        <div class="orb"></div>
+                        <div class="orb-glow"></div>
+                    </div>
+                    <h1 class="welcome-title">Ready to Create Something New?</h1>
+                    <div class="quick-actions">
+                        <button class="quick-chip" data-prompt="Tell me about yourself and what you can do">
+                            <i class="fa-regular fa-lightbulb"></i> Get Started
+                        </button>
+                        <button class="quick-chip" data-prompt="Help me brainstorm ideas for a new project">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> Brainstorm
+                        </button>
+                        <button class="quick-chip" data-prompt="Make a plan for learning machine learning">
+                            <i class="fa-regular fa-clipboard"></i> Make a plan
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Messages Container -->
+                <div class="messages-scroll" id="chat-messages-container"></div>
+
+                <!-- Input Area -->
+                <div class="input-dock">
+                    <div class="input-card">
+                        <div class="input-row">
+                            <i class="fa-regular fa-pen-to-square input-icon"></i>
+                            <textarea id="chat-textarea" placeholder="Ask Anything..." rows="1" disabled></textarea>
+                            <button class="send-circle" id="send-msg-btn" disabled>
+                                <i class="fa-solid fa-arrow-up"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Feature Cards -->
+                    <div class="feature-cards" id="feature-cards">
+                        <div class="feature-card" data-view="memories">
+                            <div class="fc-icon purple"><i class="fa-solid fa-database"></i></div>
+                            <div class="fc-label">Long-Term Memory</div>
+                            <p class="fc-desc">SQLite-persisted facts extracted by the LLM agent.</p>
+                        </div>
+                        <div class="feature-card" data-view="short-term">
+                            <div class="fc-icon blue"><i class="fa-solid fa-clock-rotate-left"></i></div>
+                            <div class="fc-label">Short-Term History</div>
+                            <p class="fc-desc">Active messages in the LangGraph state graph.</p>
+                        </div>
+                        <div class="feature-card" data-view="architecture">
+                            <div class="fc-icon green"><i class="fa-solid fa-code"></i></div>
+                            <div class="fc-label">Architecture</div>
+                            <p class="fc-desc">How dual-memory extraction and trimming works.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Memories View -->
+            <div class="view-panel" id="view-memories">
+                <div class="memories-layout">
+
+                    <!-- SECTION 1: Conversation Memory -->
+                    <div class="mem-section">
+                        <div class="mem-section-header">
+                            <div class="mem-section-icon blue"><i class="fa-solid fa-comments"></i></div>
+                            <div>
+                                <h3 class="mem-section-title">Conversation Memory</h3>
+                                <p class="mem-section-sub">Short-term history &amp; long-term highlights for the selected conversation.</p>
+                            </div>
+                        </div>
+
+                        <!-- Conversation Selector -->
+                        <div class="mem-conv-selector">
+                            <label class="mem-label"><i class="fa-regular fa-comment"></i> Select Conversation</label>
+                            <select id="mem-conv-select" class="mem-conv-dropdown">
+                                <option value="">— choose a conversation —</option>
+                            </select>
+                        </div>
+
+                        <!-- Short-Term Messages -->
+                        <div class="mem-subsection" id="conv-shortterm-section">
+                            <div class="mem-subsection-title">
+                                <i class="fa-solid fa-clock-rotate-left"></i>
+                                Short-Term History
+                                <span class="mem-count-badge" id="shortterm-count">0</span>
+                            </div>
+                            <div class="mem-items-list" id="conv-shortterm-list">
+                                <div class="empty-state"><i class="fa-regular fa-comments"></i> Select a conversation to view history.</div>
+                            </div>
+                        </div>
+
+                        <!-- Conversation Long-Term Memory -->
+                        <div class="mem-subsection" id="conv-longterm-section">
+                            <div class="mem-subsection-title">
+                                <i class="fa-solid fa-brain"></i>
+                                Conversation Long-Term Memory
+                                <span class="mem-count-badge purple" id="conv-longterm-count">0</span>
+                            </div>
+                            <div class="mem-items-list" id="conv-longterm-list">
+                                <div class="empty-state"><i class="fa-regular fa-face-smile-wink"></i> No conversation memories yet.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SECTION 2: Global Long-Term Memory -->
+                    <div class="mem-section">
+                        <div class="mem-section-header">
+                            <div class="mem-section-icon purple"><i class="fa-solid fa-database"></i></div>
+                            <div>
+                                <h3 class="mem-section-title">Global Long-Term Memory</h3>
+                                <p class="mem-section-sub">Shared facts &amp; preferences across all conversations.</p>
+                            </div>
+                        </div>
+
+                        <div class="mem-items-list" id="global-memories-list">
+                            <div class="empty-state"><i class="fa-regular fa-face-smile-wink"></i> No global memories yet. Start chatting!</div>
+                        </div>
+
+                        <!-- Manual add row -->
+                        <div class="add-memory-row">
+                            <input type="text" id="manual-memory-input" placeholder="Add a fact to global memory manually...">
+                            <button class="send-circle small" id="save-manual-memory-btn"><i class="fa-solid fa-plus"></i></button>
+                        </div>
+                    </div>
+
+                    <!-- SECTION 3: Document-Based Long-Term Memory -->
+                    <div class="mem-section">
+                        <div class="mem-section-header">
+                            <div class="mem-section-icon blue"><i class="fa-solid fa-file-invoice"></i></div>
+                            <div>
+                                <h3 class="mem-section-title">Document &amp; Image Memory</h3>
+                                <p class="mem-section-sub">Extracted text &amp; facts stored in the vector database.</p>
+                            </div>
+                        </div>
+
+                        <div class="mem-items-list" id="vector-memories-list">
+                            <div class="empty-state"><i class="fa-regular fa-face-smile-wink"></i> No document memories yet. Upload a PDF or photo!</div>
+                        </div>
+
+                        <!-- Document/Photo Upload Section -->
+                        <div class="upload-memory-section">
+                            <div class="upload-header">
+                                <span class="upload-label"><i class="fa-regular fa-file-image"></i> Process PDFs &amp; Photos</span>
+                                <span class="setting-hint">Gemini extracts long-term facts as vectors</span>
+                            </div>
+                            <div class="upload-actions">
+                                <label for="doc-upload-input" class="upload-btn-label">
+                                    <i class="fa-solid fa-cloud-arrow-up"></i> Upload Document
+                                </label>
+                                <input type="file" id="doc-upload-input" accept=".pdf,image/*" multiple style="display: none;">
+                                <div id="upload-progress-container" class="upload-progress-container" style="display: none;">
+                                    <i class="fa-solid fa-circle-notch fa-spin"></i>
+                                    <span id="upload-progress-text">Extracting facts...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Short-Term View -->
+            <div class="view-panel" id="view-short-term">
+                <div class="panel-container">
+                    <div class="panel-header">
+                        <h2><i class="fa-solid fa-clock-rotate-left"></i> Active Short-Term Messages</h2>
+                        <p class="panel-sub">These message objects are currently active in the LangGraph state. When count exceeds the limit, trimming fires.</p>
+                    </div>
+                    <div class="metric-bar">
+                        <span>Active Messages</span>
+                        <span class="metric-num" id="active-msgs-count">0</span>
+                    </div>
+                    <div class="active-msgs-list" id="active-messages-container">
+                        <div class="empty-state"><i class="fa-regular fa-comments"></i> No active messages.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Architecture View -->
+            <div class="view-panel" id="view-architecture">
+                <div class="panel-container">
+                    <div class="panel-header">
+                        <h2><i class="fa-solid fa-sitemap"></i> System Architecture</h2>
+                        <p class="panel-sub">How the dual-memory LangGraph agent works under the hood.</p>
+                    </div>
+                    <div class="arch-content">
+                        <div class="arch-step">
+                            <div class="step-num">1</div>
+                            <div>
+                                <h4>Load Memories</h4>
+                                <p>Fetches all stored long-term facts from SQLite and injects them into the system prompt so the LLM has persistent recall.</p>
+                            </div>
+                        </div>
+                        <div class="arch-step">
+                            <div class="step-num">2</div>
+                            <div>
+                                <h4>Chatbot Node</h4>
+                                <p>Invokes the selected LLM (Gemini or Groq) with the enriched system prompt + conversation history. Streams the response token-by-token.</p>
+                            </div>
+                        </div>
+                        <div class="arch-step">
+                            <div class="step-num">3</div>
+                            <div>
+                                <h4>Extract Memory</h4>
+                                <p>Analyzes the latest exchange and decides whether to extract new user facts or preferences to save into SQLite long-term memory.</p>
+                            </div>
+                        </div>
+                        <div class="arch-step">
+                            <div class="step-num">4</div>
+                            <div>
+                                <h4>Trim History</h4>
+                                <p>When message count exceeds the short-term limit, prunes older messages and summarizes their content into key facts before removing them.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Custom Confirmation Modal (bypasses browser alert/confirm blocking in sandboxed viewports) -->
+    <div class="custom-modal-overlay" id="custom-confirm-modal">
+        <div class="custom-modal">
+            <div class="custom-modal-header">
+                <i class="fa-solid fa-triangle-exclamation modal-icon-warn"></i>
+                <h3 id="custom-modal-title">Unsaved Changes</h3>
+            </div>
+            <div class="custom-modal-body">
+                <p id="custom-modal-message">You have unsaved settings changes. Do you want to save them before leaving?</p>
+            </div>
+            <div class="custom-modal-footer">
+                <button class="modal-btn secondary" id="custom-modal-discard-btn">Discard</button>
+                <button class="modal-btn secondary" id="custom-modal-cancel-btn">Cancel</button>
+                <button class="modal-btn primary" id="custom-modal-save-btn">Save Settings</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/frontend/app.js"></script>
+</body>
+</html>
